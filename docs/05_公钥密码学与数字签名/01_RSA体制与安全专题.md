@@ -12,6 +12,8 @@ code_ref: asymmetric.py
 
 # RSA 体制与安全专题
 
+**区分三个长度**。模数的有效位数是 $\lfloor\log_2 N\rfloor+1$，容纳它所需的字节数 $k=\lceil\mathrm{bitlen}(N)/8\rceil$，可加密消息的长度还需扣除编码开销。正文中的裸整数运算用于解释正确性。使用标准接口时，RSAES-OAEP 用于加密，RSASSA-PSS 用于签名。
+
 ## 1. 陷门单向置换直觉与 RSA 完整算法
 
 1976 年 Diffie 与 Hellman 提出公钥密码学的核心构想——**陷门单向函数（Trapdoor One-Way Function, TOWF）**：存在一族易于正向计算但难以求逆的函数 $f_{pk}$，只有掌握额外秘密信息（陷门 $sk$）的人才能在多项式时间内求逆 $f_{pk}^{-1}$。1977 年 Rivest、Shamir 与 Adleman 提出 **RSA 体制**，其本质是定义在环 $\mathbb{Z}_N$ 上的**陷门单向置换**：
@@ -36,7 +38,7 @@ code_ref: asymmetric.py
    - **验签**：验证 $\sigma^e \bmod N \stackrel{?}{=} h$。
 
 > [!NOTE]
-> 使用 $\lambda(N) = \operatorname{lcm}(p-1, q-1)$ 生成的 $d'$ 比模 $\varphi(N)$ 生成的 $d$ 更小（因 $\lambda(N) \mid \varphi(N)$），且对任意 $m \in \mathbb{Z}_N$ 同样满足 $m^{ed'} \equiv m \pmod N$，因为 $ed' - 1$ 同时是 $p-1$ 与 $q-1$ 的倍数。
+> 若 $p,q$ 为互异奇素数，则 $\lambda(N)\mid\varphi(N)$。满足 $ed\equiv1\pmod{\varphi(N)}$ 的 $d$ 也满足模 $\lambda(N)$ 的条件。选择最小正代表元时，后者可更小，也可能相等。
 
 ---
 
@@ -77,7 +79,7 @@ $$
 
 ### 3.1 4 倍理论提速推导
 
-设模数比特长度为 $n = \log_2 N$，则 $p, q$ 比特长度均为 $n/2$。私钥持有者预计算：
+令 $n=\lfloor\log_2 N\rfloor+1$。以下成本估算假设 $p,q$ 的位长均近似为 $n/2$。私钥持有者预计算下列量。
 $$
 d_p = d \bmod (p-1), \quad d_q = d \bmod (q-1), \quad q_{\text{inv}} = q^{-1} \bmod p
 $$
@@ -126,39 +128,28 @@ $$
 
 ### 4.1 RSA-OAEP（最优非对称加密填充）
 
-由 Bellare 与 Rogaway (1994) 提出，OAEP 本质上是在 RSA 模幂前置一个 **2 轮 Feistel 型全或无变换（All-or-Nothing Transform）**。设密钥字节长度对应的比特空间为 $k$，引入两个由哈希函数通过掩码生成函数（MGF1）构造的随机预言机 $G: \{0,1\}^{k_0} \to \{0,1\}^{k - k_0}$ 与 $H: \{0,1\}^{k - k_0} \to \{0,1\}^{k_0}$：
+按 [RFC 8017 §7.1](https://www.rfc-editor.org/rfc/rfc8017.html#section-7.1) 记 $k$ 为模数字节数，$hLen$ 为哈希输出字节数，$mLen$ 为消息字节数，$L$ 为标签。加密前必须有 $mLen\le k-2hLen-2$。双方要约定相同的哈希、掩码生成函数（MGF）和标签。
 
-```text
-   M || lHash || 00...00 || 0x01          r (随机种子, k_0 比特)
-                │                                    │
-                │            ┌───────────┐           │
-                ├──── ⊕ ◄────┤   G (MGF) │◄──────────┤
-                │            └───────────┘           │
-                ▼ X                                  │
-                │            ┌───────────┐           │
-                ├───────────►│   H (MGF) ├────► ⊕ ───┤
-                │            └───────────┘           │
-                ▼ X                                  ▼ Y
-               EM = 0x00 || Y || X   ──►  c = EM^e mod N
-```
+1. 令 $PS$ 为 $k-mLen-2hLen-2$ 个零字节。依次拼接标签摘要、填充、单字节分隔符和消息。
+$$DB=\mathrm{Hash}(L)\parallel PS\parallel\mathtt{01}\parallel M.$$
+2. 独立随机生成 $hLen$ 字节的 $seed$，计算
+$$X=DB\oplus\mathrm{MGF}(seed,k-hLen-1),\quad Y=seed\oplus\mathrm{MGF}(X,hLen).$$
+3. 令 $EM=\mathtt{00}\parallel Y\parallel X$。用 OS2IP 将其转为整数，应用 RSA 加密原语，再用 I2OSP 将结果编码为 $k$ 字节。
+4. 解密方先检查密文长度、整数范围并执行私钥运算，恢复定长编码。依次还原 $seed$ 和 $DB$，检查前导零字节、标签摘要、零填充及分隔符。校验失败统一返回解密错误，不能交付部分明文。
 
-- **编码**：数据块 $DB = \operatorname{Hash}(L) \| \text{PS}(0\text{x}00\dots) \| 0\text{x}01 \| M$，随机采样种子 $r \leftarrow \{0,1\}^{k_0}$，计算：
-  $$
-  X = DB \oplus G(r), \qquad Y = r \oplus H(X), \qquad EM = 0\text{x}00 \| Y \| X
-  $$
-  再执行 RSA 加密 $c = EM^e \bmod N$。
-- **解密**：恢复 $EM = c^d \bmod N$，拆分 $(0\text{x}00, Y, X)$，反向计算 $r = Y \oplus H(X)$ 与 $DB = X \oplus G(r)$；**严格校验**前导字节 $0\text{x}00$、$\operatorname{Hash}(L)$ 以及填充定界符 `0x01`，任一不符即输出 $\perp$。
-- **IND-CCA2 归约核心思想**：Shoup (2001) 曾指出一般陷门置换下的 OAEP 仅具 IND-CCA1 安全性；随后 Fujisaki-Okamoto-Pointcheval-Stern（FOPS 2001）证明了利用 RSA 自身的**部分域单向性（Partial-Domain One-Wayness，即仅求 $EM$ 的高位 $Y$ 亦与完整求逆等价）**，RSA-OAEP 在随机预言机模型（ROM）下严格达到 **IND-CCA2** 安全。归约中，挑战者通过监控敌手对 $G, H$ 的查询记录，无需私钥即可判断敌手提交给解密预言机的任意密文 $c$ 是否由已知的 $(X, Y)$ 合法构造，若不在查询表中则该密文校验通过的概率可忽略，直接拒绝。
+**算例**。2048 位模数配合 SHA-256，$k=256$，$hLen=32$，最多容纳 $256-64-2=190$ 字节。此时零填充长度为零，分隔符依然存在。
 
 ### 4.2 RSA-PSS（概率签名方案）
 
 Bellare 与 Rogaway (1996) 提出的 **RSA-PSS** 在签名前注入随机盐（Salt，典型长度为哈希输出长度 $sLen = hLen$）：
 
-1. 生成随机盐 $salt \leftarrow \{0,1\}^{sLen}$，计算带固定前导零的摘要 $H' = \operatorname{Hash}(0^{64} \| \operatorname{Hash}(M) \| salt)$。
-2. 构造数据块 $DB = \text{PS} \| 0\text{x}01 \| salt$，掩码化 $maskedDB = DB \oplus \operatorname{MGF}(H')$。
-3. 拼接编码消息 $EM = maskedDB \| H' \| 0\text{x}bc$（清零最高位确保 $EM < N$），签名 $\sigma = EM^d \bmod N$。
+按 [RFC 8017 §9.1](https://www.rfc-editor.org/rfc/rfc8017.html#section-9.1)，设 $emBits=\mathrm{bitlen}(N)-1$，$emLen=\lceil emBits/8\rceil$。$sLen$ 和 $hLen$ 均按字节计。要求 $emLen\ge hLen+sLen+2$。
 
-**相较于 RSA-FDH（全领域哈希）的理论跃升**：传统确定性 RSA-FDH（$\sigma = H(M)^d \bmod N$）的 EUF-CMA 归约存在至少 $O(q_S)$ 的安全损失（详见 [[01_安全模型与可证明安全归约]]）；而 RSA-PSS 凭借随机盐机制，使归约算法可以将所有合法签名查询与挑战实例完美解耦，在 ROM 下实现了从 RSA 问题到 EUF-CMA 的**紧致归约（Tight Reduction）**，消除了随签名次数增长的安全衰减。
+1. 生成 $sLen$ 字节盐值，计算 $H'=\mathrm{Hash}(0^{64}\parallel\mathrm{Hash}(M)\parallel salt)$。这里的 $0^{64}$ 是八个零字节。
+2. 取 $emLen-sLen-hLen-2$ 个零字节为 $PS$，置 $DB=PS\parallel\mathtt{01}\parallel salt$。与 $\mathrm{MGF}(H',emLen-hLen-1)$ 异或后，清零结果最左侧 $8emLen-emBits$ 个比特，记为 $maskedDB$。
+3. 编码为 $EM=maskedDB\parallel H'\parallel\mathtt{bc}$，转换为整数后执行签名原语，输出定长签名。验签方对恢复的编码检查长度、尾字节、高位、填充和重新计算的摘要。
+
+**为什么不能总写成清一位？** 若模数位长为 2048，需清一位。若位长为 2049，则 $emBits=2048$，无需清位。后者只是说明取整规则。
 
 ---
 

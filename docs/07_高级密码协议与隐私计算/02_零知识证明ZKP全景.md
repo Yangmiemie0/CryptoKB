@@ -12,6 +12,10 @@ code_ref: advanced_crypto.py
 
 # 零知识证明（ZKP）全景
 
+**把“证明什么”写成关系**。以模 101 的等式 $x^3+x+5=35$ 为例，公开的是等式和模数，见证可以是 $x=3$。代入后得到 35，说明这是合法见证。把 3 直接发给验证者也能核对等式，却没有保护见证。零知识要通过验证者视图的模拟来表述。
+
+想区分承诺中的隐藏性与证明中的零知识，可先读 [[07_承诺与门限签名]]。
+
 **零知识证明（Zero-Knowledge Proof, ZKP）**由 Goldwasser、Micali 与 Rackoff 于 1985 年提出，被誉为现代密码学最具颠覆性的理论突破之一。它允许**证明者（Prover, $\mathcal{P}$）**向**验证者（Verifier, $\mathcal{V}$）**令人信服地证明某个断言 $x \in L$ 为真（例如“我知道满足 $R(x, w) = 1$ 的秘密见证 $w$”），而**除断言本身为真外，不泄露关于见证 $w$ 的任何额外信息**。
 
 ---
@@ -65,9 +69,9 @@ Prover P(y, x)                                      Verifier V(y)
 
 ### 2.2 Fiat-Shamir 启发式：从交互式到 NIZK
 
-实际场景（如区块链验证、数字签名）要求**非交互式零知识证明（NIZK）**。**Fiat-Shamir 变换**利用密码学哈希函数 $H$（建模为随机预言机 ROM）替代验证者的随机挑战：
-$$e = H(\text{statement } x, \; \text{commitment } a), \qquad \pi = (a, z)$$
-验证者自行重算 $e = H(x, a)$ 并检验 $g^z \stackrel{?}{=} a \cdot y^e$。若把消息 $m$ 一并纳入哈希输入 $e = H(x, a, m)$，即得到经典的 **Schnorr 数字签名**。
+在这里的 Schnorr 例子中，公开值是 $y$，见证是 $x$。用 Fiat–Shamir 变换产生挑战时，先把协议标识、公开参数、语句、承诺及上下文按约定编码，记为 $T$，再由双方约定的映射产生标量挑战。
+$$T=\mathrm{Encode}(\mathrm{domain},\mathrm{params},y,a,\mathrm{context}),\qquad e=H_q(T),\qquad\pi=(a,z).$$
+验证者按同一规则重算 $e$ 并检查 $g^z=a\,y^e$。这是数据流示意。签名方案还要规定消息如何参与、随机性怎样生成、何时拒绝非规范编码。具体安全结论依赖相应变换的条件。
 
 > [!WARNING]
 > **工程致命陷阱：弱 Fiat-Shamir（Frozen Heart 漏洞）**
@@ -87,16 +91,16 @@ $\Sigma$-协议仅擅长证明代数结构规整的陈述；要为任意通用�
 
 将算术电路中的每一个乘法门编码为一条秩-1 双线性约束。设所有线值（常数 1、公开输入、私密见证与中间门输出）组成见证向量 $\vec{s} = (1, s_1, s_2, \dots, s_N) \in \mathbb{F}_p^{N+1}$。电路共有 $m$ 个约束，第 $k$ 个约束由三个稀疏向量 $(\vec{a}_k, \vec{b}_k, \vec{c}_k)$ 定义：
 $$\langle \vec{a}_k, \vec{s} \rangle \cdot \langle \vec{b}_k, \vec{s} \rangle = \langle \vec{c}_k, \vec{s} \rangle, \qquad k = 1, 2, \dots, m$$
-加法门可通过线性组合直接折叠进 $\vec{a}_k, \vec{b}_k, \vec{c}_k$ 中，不增加约束数量（“加法免费”）。
+线性组合可以折叠进后续约束。若要为一个中间结果保留独立变量，则要约束它与原表达式一致。下例为了展示矩阵，先显式保留两条线性关系。
 
 #### 完整算例：将 $f(x) = x^3 + x + 5 = 35$ 算术化为 R1CS
-证明者欲在**不暴露 $x = 3$** 的前提下，证明自己知道三次方程 $x^3 + x + 5 = 35$ 的解：
+在 $\mathbb F_{101}$ 中，公开输出为 35，取见证 $x=3$ 演示约束生成。这里列出见证便于手算，约束系统自身不提供零知识。
 1. **拍平（Flattening）为基本乘法/加法门**（引入中间变量 $v_1, v_2, v_3$）：
    - 门 1：$v_1 = x \cdot x$（$9 = 3 \times 3$）
    - 门 2：$v_2 = v_1 \cdot x$（$27 = 9 \times 3$）
    - 门 3：$v_3 = (v_2 + x) \cdot 1$（$30 = (27 + 3) \times 1$）
    - 门 4：$\text{out} = (v_3 + 5) \cdot 1$（$35 = (30 + 5) \times 1$）
-2. **构造见证向量**：$\vec{s} = (1, \; x, \; \text{out}, \; v_1, \; v_2, \; v_3)^\top = (1, 3, 35, 9, 27, 30)^\top$。
+2. **构造完整赋值向量**。本例将常数、秘密输入、公开输出和中间变量排成 $\vec s=(1,x,\mathrm{out},v_1,v_2,v_3)^\top=(1,3,35,9,27,30)^\top$。
 3. **写出 4 条 R1CS 约束矩阵 $(A, B, C)$**（每行对应一个门，验证 $A\vec{s} \circ B\vec{s} = C\vec{s}$，其中 $\circ$ 为哈达玛逐元素乘积）：
 
 | 门序号 | $\vec{a}_k$（左输入） | $\vec{b}_k$（右输入） | $\vec{c}_k$（门输出） | 对应约束等式 |
@@ -106,17 +110,23 @@ $$\langle \vec{a}_k, \vec{s} \rangle \cdot \langle \vec{b}_k, \vec{s} \rangle = 
 | **3** | $(0, 1, 0, 0, 1, 0)$ | $(1, 0, 0, 0, 0, 0)$ | $(0, 0, 0, 0, 0, 1)$ | $(v_2 + x) \cdot 1 = v_3$ |
 | **4** | $(5, 0, 0, 0, 0, 1)$ | $(1, 0, 0, 0, 0, 0)$ | $(0, 0, 1, 0, 0, 0)$ | $(v_3 + 5) \cdot 1 = \text{out}$ |
 
+**逐行验算**。三组矩阵向量积分别为 $(3,9,30,35)^\top$、$(3,3,1,1)^\top$ 和 $(9,27,30,35)^\top$。前两组逐项相乘正好得到第三组。
+
+若只需检查公开输出 $o$，可消去 $v_2,v_3$，保留 $x\cdot x=v_1$ 和 $v_1\cdot x=o-x-5$。代入上面的见证，第二条给出 $27=35-3-5$。反过来，对任意满足这两条约束的赋值，定义 $v_2=v_1x,v_3=v_2+x$，即可恢复原四条约束。
+
 ### 3.2 QAP（Quadratic Arithmetic Program）与 Schwartz-Zippel 引理
 
 逐条检查 $m$ 个约束需要 $O(m)$ 验证时间。Gennaro-Gentry-Parno-Raykova (GGPR13) 提出将 $m$ 个约束打包为单一多项式整除问题：
-1. 在 $\mathbb{F}_p$ 中选取 $m$ 个互异求值点 $r_1, \dots, r_m$（现代方案取 $m$ 阶单位根群 $\omega^0, \dots, \omega^{m-1}$ 以借助 NTT/FFT 加速）。
+1. 选取 $m$ 个互异域元素 $r_1,\ldots,r_m$，要求 $m\le p$。若用 $\mathbb F_p^*$ 中的 $m$ 阶单位根子群作求值域，还需 $m\mid(p-1)$。
 2. 对每个变量下标 $i \in \{0, \dots, N\}$，拉格朗日插值得到多项式 $u_i(X), v_i(X), w_i(X)$，满足对所有 $k \in \{1,\dots,m\}$：
    $$u_i(r_k) = a_{k,i}, \quad v_i(r_k) = b_{k,i}, \quad w_i(r_k) = c_{k,i}$$
 3. 定义见证聚合多项式 $A(X) = \sum_{i=0}^N s_i u_i(X)$，$B(X) = \sum_{i=0}^N s_i v_i(X)$，$C(X) = \sum_{i=0}^N s_i w_i(X)$，以及**消失多项式（Vanishing Polynomial）** $Z(X) = \prod_{k=1}^m (X - r_k)$。
 4. **等价转化**：向量 $\vec{s}$ 满足全部 $m$ 条 R1CS 约束，**当且仅当**存在商多项式 $H(X)$（次数 $< m$）使得多项式恒等式成立：
    $$A(X) \cdot B(X) - C(X) = H(X) \cdot Z(X)$$
 
-**Schwartz-Zippel 引理**：设非零多项式 $P(X) \in \mathbb{F}_p[X]$ 的次数为 $d$，若从 $\mathbb{F}_p$ 中均匀随机选取一点 $\tau$，则 $\Pr[P(\tau) = 0] \le d / |\mathbb{F}_p|$。当 $p \approx 2^{254}$ 且 $d \le 2^{30}$ 时，作弊者碰巧使伪造多项式在随机隐藏点 $\tau$ 处相等的概率小于 $2^{-224}$！由此将 $m$ 条约束压缩为**单点检验**。
+**为什么能用整除关系？** 在第 $k$ 个点，$A(r_k)B(r_k)-C(r_k)$ 就是第 $k$ 行约束的残差。各点互异，所有残差为零等价于每个一次因子都整除差多项式，因此乘积也整除它。
+
+**单点检查的限制**。若非零多项式 $P$ 在取样前已固定，次数至多为 $d$，独立均匀选择 $\tau\in\mathbb F_p$，则 $\Pr[P(\tau)=0]\le\min(1,d/p)$。这是单变量根数界。证明系统还须说明如何约束证明者的选择及其承诺。
 
 ---
 
@@ -127,15 +137,16 @@ $$\langle \vec{a}_k, \vec{s} \rangle \cdot \langle \vec{b}_k, \vec{s} \rangle = 
 Jens Groth (EUROCRYPT 2016) 提出的 **Groth16** 至今仍保持着**最小证明尺寸（仅 3 个群元素，约 128–192 字节）与最快验证速度**的记录。
 
 - **双线性配对基础**：非对称 Type-III 配对 $e: \mathbb{G}_1 \times \mathbb{G}_2 \to \mathbb{G}_T$（如 BN254、BLS12-381，参见 [[03_椭圆曲线数学理论|椭圆曲线数学理论]]），记 $[a]_1 = a G_1, [b]_2 = b G_2$。
-- **电路专用可信设置（Trusted Setup）**：随机生成“有毒废料（Toxic Waste）” $(\tau, \alpha, \beta, \gamma, \delta) \in (\mathbb{F}_p^*)^5$，在指数上预计算 CRS（结构化参考串，包含 $[\tau^j]_1, [\tau^j]_2$ 及与具体电路 QAP 绑定的跨项），随后**必须彻底销毁**有毒废料（若泄露则可任意伪造虚假证明）。实际工程中采用多方计算仪式（MPC Ceremony，如 Zcash Powers of Tau）确保只要至少 1 名参与者诚实销毁废料即安全。
+- **设置**。Groth16 为特定电路生成证明密钥和验证密钥。下式把结构化参考串中的元素写成指数记号。生成过程中的秘密参数须受保护，多方设置还需验证参与者的贡献及仪式的完整性。
 - **证明生成与完美零知识盲化**：证明者采样两个独立随机盲化因子 $r, s \xleftarrow{\$} \mathbb{F}_p$，利用 CRS 在指数上直接计算仅含 3 个群元素的证明 $\pi = (\pi_A \in \mathbb{G}_1, \pi_B \in \mathbb{G}_2, \pi_C \in \mathbb{G}_1)$：
   $$\pi_A = \Big[\alpha + \sum_{i=0}^N s_i u_i(\tau) + r \delta\Big]_1, \qquad \pi_B = \Big[\beta + \sum_{i=0}^N s_i v_i(\tau) + s \delta\Big]_2$$
   $$\pi_C = \left[\frac{\sum_{i=\ell+1}^N s_i \big(\beta u_i(\tau) + \alpha v_i(\tau) + w_i(\tau)\big) + H(\tau) Z(\tau)}{\delta} + s A' + r B' - r s \delta\right]_1$$
-  其中 $A' = \alpha + \sum s_i u_i(\tau) + r\delta$，$B' = \beta + \sum s_i v_i(\tau) + s\delta$。随机项 $(r, s)$ 使 $\pi_A, \pi_B$ 在群中呈均匀随机分布，从而保证**完美零知识**。
-- **单一方程恒定时间验证**：设前 $\ell$ 个元素 $s_0, \dots, s_\ell$ 为公开输入，验证者只需计算 1 次多标量乘法（MSM）与 3 次配对检验：
+其中 $A^\prime=\alpha+\sum_i s_i u_i(\tau)+r\delta$，$B^\prime=\beta+\sum_i s_i v_i(\tau)+s\delta$。$r,s$ 是盲化标量，$s_i$ 是赋值分量。零知识论证要处理完整证明的联合分布。
+- **验证方程**。约定 $s_0=1$，$s_1,\dots,s_\ell$ 为公开输入，其余为私密赋值。前面的矩阵例若采用这个约定，需要同时重排赋值和矩阵列。$e([\alpha]_1,[\beta]_2)$ 可预计算，公开输入的线性组合仍需单独计算。
   $$e(\pi_A, \pi_B) \stackrel{?}{=} e([\alpha]_1, [\beta]_2) \cdot e\!\left(\sum_{i=0}^\ell s_i \left[\frac{\beta u_i(\tau)+\alpha v_i(\tau)+w_i(\tau)}{\gamma}\right]_1, [\gamma]_2\right) \cdot e(\pi_C, [\delta]_2)$$
-  展开左右两端的指数即可发现：交叉项 $r\delta \cdot s\delta$ 精确抵消，$\alpha\beta$ 与公开输入项完美匹配，剩余项严格等价于 QAP 恒等式 $A(\tau)B(\tau) - C(\tau) = H(\tau)Z(\tau)$！
-- **优缺点**：证明最小、验证 $O(1)$ 最快；但**每个新电路都必须重做一次可信设置**，不具通用性。
+**正确性方向**。若赋值满足 QAP 恒等式，则它在 $\tau$ 处也成立。把 $\pi_C$ 中的 $sA^\prime+rB^\prime-rs\delta$ 乘以 $\delta$，得到交叉项和一份 $rs\delta^2$，与左侧的展开相符。反向只检查一个点不能单独推出多项式恒等。
+
+- **成本**。证明为三个群元素。实际字节数取决于曲线和序列化。公开输入的数目会影响验证代价。
 
 ### 4.2 PLONK：通用可更新 SRS 与多项式承诺范式
 
@@ -148,9 +159,9 @@ Gabizon-Williamson-Ciobotaru (2019) 提出的 **PLONK** 革新了 SNARK 设计�
 2. **拷贝约束与置换论证（Permutation Argument）**：
    电路中不同门之间的连线（如“第 1 门输出等于第 5 门左输入”）抽象为坐标置换 $\sigma$。利用乘性子群 $H = \{\omega^0, \dots, \omega^{n-1}\}$ 与随机挑战 $(\beta, \gamma)$，构造 Grand-Product 累乘多项式 $Z(X)$ 满足 $Z(\omega^0) = 1$ 及递推关系：
    $$Z(\omega \cdot X) \cdot \prod_{k \in \{a,b,c\}} \big(f_k(X) + \beta \cdot \sigma_k(X) + \gamma\big) = Z(X) \cdot \prod_{k \in \{a,b,c\}} \big(f_k(X) + \beta \cdot \operatorname{id}_k(X) + \gamma\big)$$
-   绕子群一周回到 $Z(\omega^n) = Z(1) = 1$ 当且仅当置换前后所有线值完全一致，以极小代价证明任意复杂电路连线拓扑！
+正确的连线赋值使置换前后的因子按多重集对应。在相应分母非零时，可由递推得到闭合条件。反向需要结合挑战抽样顺序、多项式承诺和错误概率进行可靠性论证。
 3. **KZG10 多项式承诺（Kate-Zaverucha-Goldberg）**：
-   - **通用可更新 SRS**：仅需 $\{[\tau^0]_1, [\tau^1]_1, \dots, [\tau^D]_1, [\tau]_2\}$，**与具体电路完全无关**！一次仪式可供全球所有规模 $\le D$ 的电路复用。
+   - **结构化参考串**。基本 KZG 例中需要 $[\tau^i]_1$（$0\le i\le D$）、$[1]_2$ 和 $[\tau]_2$ 等元素。可复用范围受次数上限和协议版本约束，电路相关的预处理仍需执行。
    - **承诺**：$C_f = [f(\tau)]_1 = \sum_{j=0}^d f_j [\tau^j]_1$（单群元素，48 字节）。
    - **求值开启**：证明 $f(z) = y$ 等价于 $(X - z) \mid (f(X) - y)$，令商多项式 $q(X) = \frac{f(X) - y}{X - z}$，证明仅为 $\pi = [q(\tau)]_1$。
    - **配对验证**：
@@ -159,7 +170,7 @@ Gabizon-Williamson-Ciobotaru (2019) 提出的 **PLONK** 革新了 SNARK 设计�
 ### 4.3 Bulletproofs：无信任设置与内积论证（IPA）
 
 Bünz 等人 (IEEE S&P 2018) 提出的 **Bulletproofs** 仅基于标准离散对数假设（无配对、**无任何可信设置**），核心是递归折叠的 **内积论证（Inner Product Argument, IPA）**：
-- 欲证明 $\langle \vec{a}, \vec{b} \rangle = c$（向量长 $n$），每轮将向量对半拆分 $(\vec{a}_L, \vec{a}_R), (\vec{b}_L, \vec{b}_R)$，发送交叉承诺 $L, R \in \mathbb{G}$，收到挑战 $u$ 后折叠为长度为 $n/2$ 的新向量：
+- 欲证明 $\langle \vec{a}, \vec{b} \rangle = c$（向量长 $n$），每轮将向量对半拆分 $(\vec{a}_L, \vec{a}_R), (\vec{b}_L, \vec{b}_R)$，发送交叉承诺 $L, R \in \mathbb{G}$，收到非零挑战 $u$ 后折叠为长度为 $n/2$ 的新向量：
   $$\vec{a}' = u \vec{a}_L + u^{-1} \vec{a}_R, \qquad \vec{b}' = u^{-1} \vec{b}_L + u \vec{b}_R$$
 - 经 $\log_2 n$ 轮递归折叠至长度 1，总证明大小仅 **$O(\log n)$** 个群元素（如 64 位范围证明仅约 672 字节），广泛用于门罗币等隐私交易的范围证明（Range Proof）与 Halo2 无信任设置多项式承诺。代价是验证时间为线性 $O(n)$。
 
@@ -172,7 +183,7 @@ Ben-Sasson 等人提出的 **zk-STARK（Scalable Transparent ARgument of Knowled
    将次数 $< d$ 的多项式 $f_0(X)$ 拆分为偶次项与奇次项 $f_0(X) = f_{\text{even}}(X^2) + X \cdot f_{\text{odd}}(X^2)$，由验证者给出随机挑战 $\alpha_0$ 折叠为次数减半的新多项式：
    $$f_1(Y) = f_{\text{even}}(Y) + \alpha_0 \cdot f_{\text{odd}}(Y)$$
    经 $\log_2 d$ 轮递归折叠直至常数多项式，并在每层使用 Merkle 路径抽查随机点的一致性。由此证明所承诺的求值向量“足够接近”某个低次多项式，防止恶意证明者利用高次插值多项式伪造约束。
-- **核心优势**：**完全透明（无 Trusted Setup）**、**抗量子安全**、证明者支持近线性极速并行；主要代价是证明体积较大（通常数十至上百 KB，随规模呈 $O(\log^2 n)$ 增长）。
+- **透明设置**指不需要秘密陷门的结构化设置。要讨论对量子敌手的安全性，还需指定哈希假设、挑战生成方式和量子查询模型。
 
 ---
 
@@ -183,14 +194,11 @@ Ben-Sasson 等人提出的 **zk-STARK（Scalable Transparent ARgument of Knowled
 | 维度 | Groth16 | PLONK (+KZG) | Bulletproofs (IPA) | zk-STARK (FRI) |
 | :--- | :--- | :--- | :--- | :--- |
 | **可信设置** | 电路专用（每电路重做） | 通用可更新（Universal SRS） | **无（透明）** | **无（透明）** |
-| **困难假设** | 配对 + 知识指数（AGM） | 配对 + $q$-SDH / AGM | 离散对数（DLP） | **仅抗碰撞哈希** |
-| **抗量子能力** | 否 | 否 | 否 | **是** |
-| **证明大小** | **$O(1)$（~192 B）** | $O(1)$（~400–800 B） | $O(\log n)$（~1–2 KB） | $O(\log^2 n)$（~40–200 KB） |
-| **证明者时间** | $O(n \log n)$ | $O(n \log n)$ | $O(n)$ | $O(n \log n)$（极低常数因子） |
-| **验证者时间** | **$O(1)$（~1–2 ms）** | $O(1)$（~3–5 ms） | $O(n)$（线性） | $O(\log^2 n)$（~5–20 ms） |
-| **典型应用** | Zcash、Filecoin、链上极简验证 | zkSync、Polygon zkEVM、Halo2 | Monero 范围证明、Halo 递归 | StarkNet、RISC Zero、zkVM |
+| 验证的主要对象 | 配对方程与公开输入 | 多项式承诺及开启 | 内积折叠关系 | 查询路径、低度与一致性检查 |
+| 读参数时关注 | 群及点编码、公开输入个数 | 最高次数与承诺后端 | 向量长度与批量数 | 域大小、查询次数与哈希长度 |
+| 比较字节数 | 三个群元素如何编码 | 承诺和求值数据的个数 | 各轮群元素及最终标量 | 路径共享和批量开启方式 |
 
-> **前沿趋势**：当今工业界与学术界正加速融合——例如用 **zk-STARK / Folding Schemes（Nova / HyperNova）** 实现高速无信任递归证明聚合，再在最外层嵌套一层 **Groth16 / PLONK** 包装器，将百 KB 证明压缩为 ~200 字节上链验证，兼得速度、透明性与极简验证开销。
+若用外层证明验证内层证明，最终系统还需满足外层的设置和安全假设。比较实验时应固定电路、公开输入、安全参数、硬件和计时范围。
 
 ---
 

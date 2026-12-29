@@ -12,6 +12,8 @@ code_ref: advanced_crypto.py
 
 # 后量子密码学（PQC）全景
 
+**先读长度单位**。ML-KEM-768 的名称里有 768，但它的封装密钥有 1184 字节，密文有 1088 字节，共享秘密有 32 字节。下面从系数编码推一遍这些长度。遇到协议报文，还要单独加上传输的标识和长度字段。
+
 后量子密码学（Post-Quantum Cryptography，PQC）研究可在经典设备上运行、以抵抗经典和量子对手为目标的密码方案。学习时先区分两类任务。密钥封装机制（KEM）用于建立共享秘密，数字签名用于验证消息与签名公钥的关系。系统可能要分别迁移这两类组件。
 
 ## 1. 从保护期限出发安排迁移
@@ -56,18 +58,27 @@ $$R_q = \mathbb{Z}_q[X] / (X^n + 1), \qquad n = 256, \quad q = 3329 = 13 \cdot 2
 - **数论变换（NTT）优化**：由于 $q - 1 = 3328$ 被 $256$ 整除（但未被 $512$ 整除），$X^{256}+1$ 在 $\mathbb{Z}_{3329}$ 上可分裂为 128 个二次不可约因子 $X^2 - \zeta^{2\operatorname{br}(i)+1}$（$\zeta = 17$ 为 256 次本原单位根）。借助不完全 NTT，多项式乘法复杂度从 $O(n^2)$ 骤降至 **$O(n \log n)$**，且矩阵 $\mathbf{A}$ 直接在 NTT 域生成。
 - **参数联动**。按 FIPS 203 表 2，依次列出 $(k,\eta_1,\eta_2,d_u,d_v)$。ML-KEM-512 为 $(2,3,2,10,4)$，ML-KEM-768 为 $(3,2,2,10,4)$，ML-KEM-1024 为 $(4,2,2,11,5)$。切换参数集时要同时检查采样与压缩。
 
-- **中心二项分布（$\text{CBD}_\eta$）**：为避免离散高斯采样的复杂性与侧信道风险，私钥与噪声系数均由随机比特直接求和差生成：$\sum_{i=1}^\eta (a_i - b_i)$。
+- **中心二项分布**。对独立均匀比特 $a_i,b_i$，$\sum_{i=1}^{\eta}(a_i-b_i)$ 取值在 $[-\eta,\eta]$。此分布用于短向量和误差的系数。完整解封装密钥还有其他字段。
 
 ### 3.2 底层 IND-CPA 方案：K-PKE
 
-1. **密钥生成**：由 32 字节种子 $\rho$ 经 SHAKE128 扩展出公开矩阵 $\mathbf{A} \in R_q^{k \times k}$；采样短向量 $\mathbf{s}, \mathbf{e} \leftarrow \text{CBD}_{\eta_1}^k$；计算：
-   $$\mathbf{t} = \mathbf{A}\mathbf{s} + \mathbf{e} \pmod q, \qquad pk = (\mathbf{t}, \rho), \quad sk = \mathbf{s}$$
-2. **加密（明文 $m \in \{0,1\}^{256}$ 视作系数为 $0/1$ 的多项式）**：采样短随机向量 $\mathbf{r} \leftarrow \text{CBD}_{\eta_1}^k$，$\mathbf{e}_1 \leftarrow \text{CBD}_{\eta_2}^k$，$e_2 \leftarrow \text{CBD}_{\eta_2}$，计算：
-   $$\mathbf{u} = \mathbf{A}^\top \mathbf{r} + \mathbf{e}_1, \qquad v = \mathbf{t}^\top \mathbf{r} + e_2 + \left\lceil \frac{q}{2} \right\rfloor \cdot m$$
+1. **生成密钥**。K-PKE.KeyGen 以 32 字节 $d$ 为输入，按参数集派生公开种子 $\rho$ 和采样种子 $\sigma$。矩阵在数论变换域生成。用逆变换后的代数记号表示，$\mathbf t=\mathbf A\mathbf s+\mathbf e$，$\mathbf s,\mathbf e$ 的系数按参数 $\eta_1$ 采样。线上公钥是 $\operatorname{ByteEncode}_{12}(\widehat{\mathbf t})\parallel\rho$，内部解密密钥是 $\operatorname{ByteEncode}_{12}(\widehat{\mathbf s})$。编码逐多项式拼接。
+2. **加密**。K-PKE.Encrypt 接受加密密钥、32 字节消息和 32 字节随机输入 $r$。给定三者后计算是确定的。由 $r$ 展开得到短向量 $\mathbf y$ 和误差 $\mathbf e_1,e_2$，参数分别为 $\eta_1,\eta_2,\eta_2$。把消息逐位解码为多项式 $m$，压缩前有
+   $$\mathbf u=\mathbf A^\top\mathbf y+\mathbf e_1,\qquad v=\mathbf t^\top\mathbf y+e_2+\lceil q/2\rceil m.$$
    **有损压缩（Compress / Decompress）**：按模数缩放并舍入 $\mathbf{u}, v$（分别压缩至 $d_u, d_v$ 比特，如 ML-KEM-768 取 $d_u=10, d_v=4$），定义如下量化算子：
    $$\operatorname{Compress}_d(x) = \left\lceil \frac{2^d}{q} \cdot x \right\rfloor \bmod 2^d, \qquad \operatorname{Decompress}_d(y) = \left\lceil \frac{q}{2^d} \cdot y \right\rfloor$$
 这里的混合括号表示就近取整，正好在中点时向上取。比较压缩前后的系数应采用模 $q$ 的环形距离。例如 $q-1$ 与 $0$ 的距离为 1。
 3. **解密**。记解压后的分量为 $\tilde{\mathbf u},\tilde v$。计算 $\tilde v-\mathbf s^\top\tilde{\mathbf u}$，按标准压缩到每个系数一位并编码为 32 字节。噪声和量化误差会影响恢复结果。上式略去了数论变换域中的表示和字节编解码，互操作应对照 FIPS 203 算法 13–15。
+
+**自己算报文长度**。一个多项式有 256 个系数，每系数 $d$ 位，打包后占 $32d$ 字节。所以封装密钥占 $384k+32$ 字节。解封装密钥依次包含内部解密密钥、封装密钥、其 32 字节哈希及 32 字节拒绝秘密，合计 $768k+96$ 字节。密文长 $32(kd_u+d_v)$ 字节。
+
+| 参数集 | 封装密钥 | 解封装密钥 | 密文 | 共享秘密 |
+| --- | --- | --- | --- | --- |
+| ML-KEM-512 | 800 | 1632 | 768 | 32 |
+| ML-KEM-768 | 1184 | 2400 | 1088 | 32 |
+| ML-KEM-1024 | 1568 | 3168 | 1568 | 32 |
+
+所有列均以字节计。对照 [FIPS 203 表 3 与算法 13–18](https://nvlpubs.nist.gov/nistpubs/fips/nist.fips.203.pdf)。最后一行出现两个 1568，解析器仍须按字段的类型和用途分别处理。
 
 ### 3.3 解封装时的两种检查
 
