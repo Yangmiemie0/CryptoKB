@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CryptoKB — 密码学全栈知识库与交互式实验室</title>
+  <link rel="stylesheet" href="styles.css" />
+  <!-- 优雅衬线/无衬线/等宽字体（联网加载，离线无感回退至系统字体） -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Serif+SC:wght@600;700&display=swap" />
+  <!-- KaTeX 数学公式渲染（多镜像容错） -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css"
+        onerror="this.onerror=null;this.href='https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css';" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"
+          onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js';document.head.appendChild(s);"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+          onload="window.dispatchEvent(new Event('katex-ready'))"
+          onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js';s.onload=function(){window.dispatchEvent(new Event('katex-ready'))};document.head.appendChild(s);"></script>
+</head>
+<body>
+  <!-- 顶部导航栏 -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <button id="sidebar-toggle" class="icon-btn mobile-only" title="展开/收起目录">☰</button>
+      <a href="#home" class="brand" id="brand-home">
+        <span class="brand-logo">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="5"></circle>
+            <path d="M12 2v20"></path>
+            <path d="M5 7c2.5 2 11.5 2 14 0" opacity="0.65"></path>
+            <path d="M5 17c2.5-2 11.5-2 14 0" opacity="0.65"></path>
+          </svg>
+        </span>
+        <div class="brand-text">
+          <span class="brand-title">CryptoKB</span>
+          <span class="brand-sub">Modern Cryptography Atlas</span>
+        </div>
+      </a>
+    </div>
+
+    <nav class="nav-tabs" aria-label="主视图切换">
+      <button class="nav-tab active" data-view="home"><span class="tab-ic">✦</span><span>总览门户</span></button>
+      <button class="nav-tab" data-view="docs"><span class="tab-ic">📚</span><span>知识百科</span></button>
+      <button class="nav-tab" data-view="graph"><span class="tab-ic">🕸️</span><span>知识图谱</span></button>
+      <button class="nav-tab" data-view="lab"><span class="tab-ic">⚗️</span><span>算法实验室</span></button>
+      <button class="nav-tab" data-view="code"><span class="tab-ic">🐍</span><span>代码库</span></button>
+    </nav>
+
+    <div class="topbar-right">
+      <button id="search-trigger" class="search-trigger" title="全局检索 (Ctrl+K)">
+        <span class="search-icon">⌕</span>
+        <span class="search-placeholder">检索定理、算法、国密、PQC…</span>
+        <kbd class="kbd-chip">Ctrl K</kbd>
+      </button>
+      <button id="focus-toggle" class="icon-btn" title="专注阅读模式（收起侧栏）">⛶</button>
+      <button id="theme-toggle" class="icon-btn" title="切换深浅主题">☀</button>
+    </div>
+    <div id="reading-progress" class="reading-progress"></div>
+  </header>
+
+  <!-- 居中玻璃拟态全局命令面板 (Ctrl+K) -->
+  <div id="cmd-modal" class="cmd-modal hidden" role="dialog" aria-modal="true" aria-label="全局快速检索">
+    <div class="cmd-backdrop" id="cmd-backdrop"></div>
+    <div class="cmd-panel">
+      <div class="cmd-input-row">
+        <span class="cmd-search-ic">⌕</span>
+        <input id="cmd-input" type="text" placeholder="输入关键词搜索文章、定理、实验室或 Python 实现..." autocomplete="off" />
+        <kbd class="kbd-chip">ESC</kbd>
+      </div>
+      <div id="cmd-meta" class="cmd-meta"></div>
+      <div id="cmd-list" class="cmd-list"></div>
+      <div class="cmd-footer">
+        <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
+        <span><kbd>↵</kbd> 打开</span>
+        <span><kbd>ESC</kbd> 关闭</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 视图 0：沉浸式总览门户 -->
+  <main id="view-home" class="view-panel active">
+    <div class="home-shell">
+      <section class="portal-hero">
+        <canvas id="hero-canvas" class="hero-canvas"></canvas>
+        <div class="hero-content">
+          <div class="hero-eyebrow">
+            <span class="pulse-dot"></span>
+            <span>学术级体系 · 数学推导 · 抗量子前沿 · 国密标准 · 交互实验</span>
+          </div>
+          <h1 class="hero-title">
+            密码学全栈知识图谱与<br /><span class="gradient-text">交互式算法实验室</span>
+          </h1>
+          <p class="hero-desc">
+            自底向上贯通初等数论、有限域、椭圆曲线、格理论与计算复杂性，系统涵盖对称/公钥密码、可证明安全归约、零知识证明、全同态加密、安全多方计算、NIST 后量子标准（ML-KEM / ML-DSA / SLH-DSA）及国密 SM2/3/4/9。
+          </p>
+          <div class="hero-actions">
+            <button class="btn-hero-primary" id="hero-start-docs">📖 从全景导览开始阅读</button>
+            <button class="btn-hero-secondary" id="hero-open-graph">🕸️ 探索知识依赖图谱</button>
+            <button class="btn-hero-secondary" id="hero-open-lab">⚗️ 启动交互算法实验室</button>
+          </div>
+          <div id="hero-metrics" class="hero-metrics"></div>
+        </div>
+      </section>
+
+      <!-- 九大知识领域 Bento 卡片 -->
+      <section class="portal-section">
+        <div class="section-head">
+          <div>
+            <div class="section-kicker">KNOWLEDGE DOMAINS</div>
+            <h2>九大核心知识域全景</h2>
+          </div>
+          <span class="section-hint">点击任意卡片直接进入对应专题模块</span>
+        </div>
+        <div id="home-bento-grid" class="bento-grid"></div>
+      </section>
+
+      <!-- 8 大实验室快捷预览 -->
+      <section class="portal-section">
+        <div class="section-head">
+          <div>
+            <div class="section-kicker">INTERACTIVE PLAYGROUND</div>
+            <h2>浏览器内交互式算法实验室</h2>
+          </div>
+          <button class="btn-ghost" id="home-all-labs">查看全部 8 个实验 →</button>
+        </div>
+        <div id="home-labs-strip" class="labs-strip"></div>
+      </section>
+
+      <!-- 双轨学习路线 -->
+      <section class="portal-section">
+        <div class="section-head">
+          <div>
+            <div class="section-kicker">CURATED TRACKS</div>
+            <h2>精选学习与科研进阶路线</h2>
+          </div>
+        </div>
+        <div class="tracks-grid">
+          <div class="track-card track-foundation">
+            <div class="track-badge">路线 A · 体系筑基</div>
+            <h3>从数论到现代密码工程全栈</h3>
+            <p>适合系统建立现代密码学直觉与核心原语掌握，配合交互实验逐一验证公式与算法步骤。</p>
+            <div class="track-steps" id="track-a-steps"></div>
+          </div>
+          <div class="track-card track-research">
+            <div class="track-badge track-badge-amber">路线 B · 硕博科研 & 考博强化</div>
+            <h3>可证明安全、格密码、ZKP 与后量子</h3>
+            <p>聚焦严格安全模型与归约证明、侧信道防护，直击后量子 NIST 标准化与隐私计算前沿。</p>
+            <div class="track-steps" id="track-b-steps"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- 视图 1：知识百科阅读器 -->
+  <main id="view-docs" class="view-panel">
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <div class="sidebar-filter-wrap">
+          <span class="mini-ic">⌕</span>
+          <input id="sidebar-filter" type="text" placeholder="筛选章节或标签..." />
+        </div>
+        <div id="kb-stats-bar" class="stats-mini"></div>
+      </div>
+      <div id="sidebar-nav" class="sidebar-nav"></div>
+    </aside>
+
+    <section class="content-shell">
+      <div class="reader-toolbar">
+        <div id="reader-crumb" class="reader-crumb"></div>
+        <div class="reader-controls">
+          <button id="font-dec" class="chip-btn" title="减小字号">A-</button>
+          <button id="font-inc" class="chip-btn" title="增大字号">A+</button>
+          <button id="reader-focus-btn" class="chip-btn" title="专注模式">沉浸阅读</button>
+        </div>
+      </div>
+      <article id="article-container" class="article-body">
+        <div class="loading-tip">正在加载密码学知识库...</div>
+      </article>
+      <nav id="article-pager" class="article-pager"></nav>
+    </section>
+
+    <aside class="toc-rail">
+      <div class="toc-card">
+        <div class="toc-title">本页目录</div>
+        <div id="toc-list" class="toc-list"></div>
+      </div>
+      <div id="doc-relations-card" class="toc-card relations-card"></div>
+    </aside>
+  </main>
+
+  <!-- 视图 2：交互式依赖知识图谱 -->
+  <main id="view-graph" class="view-panel">
+    <div class="graph-workspace">
+      <div class="graph-toolbar">
+        <div class="graph-toolbar-left">
+          <h2>密码学知识依赖图谱</h2>
+          <div class="legend-group">
+            <span class="legend-item"><i class="dot dot-up"></i> 前置数学/理论</span>
+            <span class="legend-item"><i class="dot dot-cur"></i> 当前节点</span>
+            <span class="legend-item"><i class="dot dot-down"></i> 下游衍生应用</span>
+          </div>
+        </div>
+        <div class="graph-toolbar-right">
+          <div id="graph-filters" class="filter-pills"></div>
+          <div class="zoom-controls">
+            <button id="graph-zoom-out" class="chip-btn" title="缩小">−</button>
+            <span id="graph-zoom-label" class="zoom-label">100%</span>
+            <button id="graph-zoom-in" class="chip-btn" title="放大">+</button>
+            <button id="graph-reset-btn" class="btn-secondary">重置</button>
+          </div>
+        </div>
+      </div>
+      <div class="graph-body">
+        <div id="graph-canvas-wrap" class="graph-canvas-wrap">
+          <svg id="graph-svg" width="100%" height="100%"></svg>
+        </div>
+        <aside id="graph-inspector" class="graph-inspector">
+          <div class="inspector-empty">
+            <div class="inspector-icon">🕸️</div>
+            <h3>点击图谱中任意节点</h3>
+            <p>即时以流光动画高亮该主题的全部<strong>前置数学依赖</strong>（青色）与<strong>下游衍生密码算法/协议</strong>（琥珀色），并一键直达正文。</p>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </main>
+
+  <!-- 视图 3：8 大交互式算法实验室 -->
+  <main id="view-lab" class="view-panel">
+    <div class="lab-layout">
+      <aside class="lab-sidebar">
+        <div class="lab-sidebar-title">交互式算法实验室 · 8 项</div>
+        <div id="lab-menu" class="lab-menu"></div>
+      </aside>
+      <section id="lab-stage" class="lab-stage"></section>
+    </div>
+  </main>
+
+  <!-- 视图 4：Python 标准验证代码参考库 -->
+  <main id="view-code" class="view-panel">
+    <div class="code-layout">
+      <aside class="code-sidebar">
+        <div class="lab-sidebar-title">纯标准库 Python 参考实现</div>
+        <div id="code-menu" class="lab-menu"></div>
+      </aside>
+      <section id="code-stage" class="code-stage"></section>
+    </div>
+  </main>
+
+  <!-- 浮动返回顶部按钮 -->
+  <button id="back-to-top" class="back-to-top hidden" title="返回顶部">↑</button>
+
+  <script src="data/kb_data.js"></script>
+  <script src="graph.js"></script>
+  <script src="lab.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
